@@ -10,9 +10,10 @@ import os
 import re
 import time
 import subprocess
+import getpass
+import warnings
 
 # ── Configuration ──────────────────────────────────────────────────────────────
-PASSWORD      = os.environ["FLEXIO_PASSWORD"]
 REMOTE_USER   = "dwhwang"
 REMOTE_HOST   = "147.46.66.229"
 REMOTE_PORT   = "7778"
@@ -39,6 +40,18 @@ def log(msg):
 def die(msg):
     print(f"\n[exp.sh] FATAL: {msg}", flush=True)
     sys.exit(1)
+
+def send_password(child, prompt):
+    """Read a password from the terminal only when the child requests one."""
+    if not child.waitnoecho(timeout=5):
+        die("Password echo is enabled; refusing to send credentials.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            password = getpass.getpass(prompt)
+    except (getpass.GetPassWarning, EOFError, KeyboardInterrupt):
+        die("Could not read password securely from the terminal.")
+    child.sendline(password)
 
 def expect_prompt(child, patterns, timeout=10, context=""):
     """Wait for one of the patterns; die on timeout or EOF."""
@@ -70,7 +83,7 @@ idx = local.expect(
     timeout=60
 )
 if idx == 0:
-    local.sendline(PASSWORD)
+    send_password(local, "Local sudo password: ")
     expect_prompt(local, ["Ready to receive messages"], timeout=60,
                   context="waiting for local process ready after sudo password")
 elif idx == 2:
@@ -94,7 +107,7 @@ idx = remote.expect(
     timeout=30
 )
 if idx == 0:
-    remote.sendline(PASSWORD)
+    send_password(remote, "Remote SSH password: ")
     expect_prompt(remote, [r"[$#]\s*$"], timeout=20, context="remote shell prompt")
 elif idx == 2:
     die("SSH connection timed out.")
@@ -114,7 +127,7 @@ idx = remote.expect(
     timeout=60
 )
 if idx in (0, 1):
-    remote.sendline(PASSWORD)
+    send_password(remote, "Remote sudo password: ")
     expect_prompt(remote, ["Pktgen:/"], timeout=60, context="pktgen startup")
 elif idx == 3:
     die("Timed out waiting for Pktgen prompt.")
